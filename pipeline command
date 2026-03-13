@@ -1,0 +1,196 @@
+pipeline {
+
+    agent any
+
+    tools {
+        maven 'mymaven'
+    }
+
+    stages {
+
+        stage('Step 1 : Clone Repository') {
+            steps {
+                echo "Cloning repository from GitHub"
+                git 'https://github.com/akshu20791/addressbook-cicd-project'
+            }
+        }
+
+        stage('Step 2 : Compile Code') {
+            steps {
+                echo "Compiling the project"
+                sh 'mvn clean compile'
+            }
+        }
+
+        stage('Step 3 : Code Review (PMD)') {
+            steps {
+                echo "Running PMD code analysis"
+                sh 'mvn pmd:pmd'
+            }
+            post {
+                success {
+                    recordIssues tools: [pmdParser(pattern: '**/pmd.xml')]
+                }
+            }
+        }
+
+        stage('Step 4 : Unit Testing') {
+            steps {
+                echo "Running unit tests"
+                sh 'mvn test'
+            }
+            post {
+                success {
+                    junit 'target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        stage('Step 5 : SonarQube Analysis') {
+            steps {
+                echo "Starting SonarQube scan"
+                withSonarQubeEnv('sonarqubeserver') {
+                    sh 'mvn clean verify sonar:sonar'
+                }
+            }
+        }
+
+        stage('Step 6 : Package Application') {
+            steps {
+                echo "Packaging the application"
+                sh 'mvn package'
+            }
+        }
+
+        stage('Deployment of the App') {
+            steps {
+                sh "sudo mv ${WORKSPACE}/target/addressbook.war /home/ubuntu/apache-tomcat-9.0.115/webapps/"
+            }
+        }
+        stage('Quality Gate') {
+            steps {
+                timeout(time: 10, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+    }
+}pipeline {
+
+    agent any
+
+    tools {
+        maven 'mymaven'
+    }
+
+    stages {
+
+        stage('Step 1 : Clone Repository') {
+            steps {
+                echo "Cloning repository from GitHub"
+                git 'https://github.com/Kamales113/addressbook-cicd-project.git'
+            }
+        }
+
+        stage('Step 2 : Compile Code') {
+            steps {
+                echo "Compiling the project"
+                sh 'mvn clean compile'
+            }
+        }
+
+        stage('Step 3 : Code Review (PMD)') {
+            steps {
+                echo "Running PMD analysis"
+                sh 'mvn pmd:pmd'
+            }
+            post {
+                success {
+                    recordIssues tools: [pmdParser(pattern: '**/pmd.xml')]
+                }
+            }
+        }
+
+        stage('Step 4 : Unit Testing') {
+            steps {
+                echo "Running unit tests"
+                sh 'mvn test'
+            }
+            post {
+                success {
+                    junit 'target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        stage('Step 5 : SonarQube Analysis') {
+            steps {
+                echo "Starting SonarQube scan"
+                withSonarQubeEnv('sonarqubeserver') {
+                    sh 'mvn clean verify sonar:sonar'
+                }
+            }
+        }
+
+        stage('Step 6 : Quality Gate') {
+            steps {
+                echo "Waiting for Quality Gate result"
+                timeout(time: 10, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        stage('Step 7 : Package Application') {
+            steps {
+                echo "Packaging application"
+                sh 'mvn package'
+            }
+        }
+
+        stage('Step 8 : Deploy to Tomcat') {
+            steps {
+                echo "Deploying WAR file to Tomcat"
+                sh '''
+                sudo cp ${WORKSPACE}/target/addressbook.war /home/ubuntu/apache-tomcat-9.0.115/webapps/
+                '''
+            }
+        }
+
+        stage('Step 9 : Download Sonar Report') {
+            steps {
+                echo "Downloading SonarQube report"
+                sh '''
+                mkdir -p reports
+                curl -u admin:admin \
+                "http://13.200.246.16:9000/api/issues/search?componentKeys=com.edurekademo.tutorial:addressbook" \
+                -o reports/sonar-report-${BUILD_NUMBER}.json
+                '''
+            }
+        }
+
+        stage('Step 10 : Upload Report to GitHub') {
+            steps {
+                echo "Uploading report to GitHub"
+                withCredentials([usernamePassword(credentialsId: 'github-token', usernameVariable: 'GIT_USER', passwordVariable: 'GIT_PASS')]) {
+                    sh '''
+                    git config --global user.email "kamales113@gmail.com"
+                    git config --global user.name "kamales113"
+
+                    git add reports/
+                    git commit -m "Sonar report build ${BUILD_NUMBER}" || echo "No changes"
+
+                    git push https://${GIT_USER}:${GIT_PASS}@github.com/Kamales113/addressbook-cicd-project.git HEAD:master
+                    '''
+                }
+            }
+        }
+
+    }
+}
+
+
+
+
+
+
